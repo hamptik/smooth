@@ -385,7 +385,7 @@ pub struct State {
     pub in_use: os::privacy::InUse,
 
     pub reading: crate::monitor::Reading,
-    pub hud: Option<isize>,
+    pub game_monitor: Option<isize>,
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
@@ -476,7 +476,7 @@ impl State {
             plans: vec![],
             in_use: Default::default(),
             reading: Default::default(),
-            hud: None,
+            game_monitor: None,
             stats: Default::default(),
             cpu: Default::default(),
             traffic: Default::default(),

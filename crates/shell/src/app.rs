@@ -1454,7 +1454,8 @@ impl App {
     pub fn look_around(&mut self) {
         let foreground = wins::foreground();
         // Start takes focus from the game. Keep checking the window it will return to.
-        let front = if self.game && self.panel().is_some() && self.before != 0 && self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
+        let front =
+            if (self.game || self.st.game_monitor.is_some()) && self.panel().is_some() && self.before != 0 && self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
         for s in &self.screens {
@@ -1482,15 +1483,20 @@ impl App {
                     || self.st.cfg.games.exes.iter().any(|e| !e.is_empty() && w.exe.to_lowercase().ends_with(&e.to_lowercase()))
                     || wins::listed_game(&w.exe.to_lowercase()))
         });
-        let hud = target.filter(|_| self.st.cfg.bar.order.contains(&Island::Fps)).map(|w| w.monitor);
-        let _ = self.to.monitor.send(format!("game {} {}", target.map_or(0, |w| w.pid), hud.is_some()));
-        if hud != self.st.hud {
-            self.st.hud = hud;
+        let game_monitor = target.map(|w| w.monitor);
+        let capture = game_monitor.is_some() && self.st.cfg.bar.order.contains(&Island::Fps);
+        let _ = self.to.monitor.send(format!("game {} {}", target.map_or(0, |w| w.pid), capture));
+        if game_monitor != self.st.game_monitor {
+            self.st.game_monitor = game_monitor;
             self.st.reading.fps = None;
             self.dirty |= topic::STATS;
         }
         let front_is_shell_overlay = self.game && !front_is_game && wins::shell_overlay(front);
         let game = step_aside_game(self.st.cfg.games.step_aside, self.game, !covered.is_empty(), front_is_game, front_is_shell_overlay);
+        // Full-screen videos still own their screen. Games follow the user's game setting.
+        if !self.st.cfg.games.step_aside && front_is_game {
+            covered.retain(|id| Some(*id) != game_monitor);
+        }
         if game != self.game {
             self.game = game;
             if game {
@@ -1516,7 +1522,7 @@ impl App {
         }
         self.covered = covered;
         // The settings stay open next to other windows, but not on top of a video.
-        if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
+        if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && self.covered.contains(&p.monitor) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
         }
         self.aside();
@@ -1542,17 +1548,13 @@ impl App {
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
-            let side = if self.st.hud == Some(id) {
-                Side::Here
-            } else {
-                Side::of(Scene {
-                    away,
-                    revealed: self.revealed == Some(id),
-                    used: panel == Some(false) && !shot || panel.is_none() && menu,
-                    middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
-                    news: pointed || shot || self.news(full),
-                })
-            };
+            let side = Side::of(Scene {
+                away,
+                revealed: self.revealed == Some(id),
+                used: panel == Some(false) && !shot || panel.is_none() && menu,
+                middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
+                news: pointed || shot || self.news(full),
+            });
             if s.side != side {
                 let from = self.along(&self.screens[n]);
                 self.screens[n].step_aside(&self.st, self.motion, side, from);

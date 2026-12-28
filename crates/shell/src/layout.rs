@@ -16,15 +16,15 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
-    if st.hud == Some(ctx.monitor) {
-        let (w, h) = bar::size(st, sh, *ctx, Island::Fps);
-        return vec![(Island::Fps, rect(MARGIN, MARGIN, w, h))];
-    }
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.kind != Island::Fps && (i.kind != Island::Tray || i.w > 0.0));
+    items.retain(|i| (i.kind != Island::Fps || st.game_monitor == Some(ctx.monitor)) && (i.kind != Island::Tray || i.w > 0.0));
+    // The game counter leads the row without changing the saved desktop order.
+    if let Some(at) = items.iter().position(|i| i.kind == Island::Fps) {
+        items[..=at].rotate_right(1);
+    }
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     loop {
@@ -36,7 +36,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
         let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
-        let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
+        let Some(out) = items.iter().filter(|i| !i.kind.fixed() && i.kind != Island::Fps).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
         items.retain(|i| i.kind != out);
     }
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
@@ -146,11 +146,13 @@ mod tests {
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
         let desktop = islands(&st, &sh, &mut ctx, None);
         assert!(desktop.iter().all(|(i, _)| *i != Island::Fps));
-        st.hud = Some(ctx.monitor);
-        let hud = islands(&st, &sh, &mut ctx, None);
-        assert_eq!(hud.len(), 1);
-        assert_eq!(hud[0].0, Island::Fps);
-        st.hud = Some(1);
+        st.game_monitor = Some(ctx.monitor);
+        let game = islands(&st, &sh, &mut ctx, None);
+        assert_eq!(game[0].0, Island::Fps);
+        assert_eq!(game[0].1.cy(), game[1].1.cy());
+        assert!(game[0].1.right() < game[1].1.x);
+        assert_eq!(game[1..].iter().map(|p| p.0).collect::<Vec<_>>(), desktop.iter().map(|p| p.0).collect::<Vec<_>>());
+        st.game_monitor = Some(1);
         assert_eq!(islands(&st, &sh, &mut ctx, None), desktop);
     }
     #[test]
