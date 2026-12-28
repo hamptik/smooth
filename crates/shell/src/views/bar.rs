@@ -49,6 +49,15 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
         let w = self.sh.measure(s, size, weight, None).0.max(self.sh.measure(like, size, weight, None).0).ceil() + 1.0;
         self.add(w, |ui, r| ui.text(s, r, size, weight, col));
     }
+    // Live counters must occupy exactly the same space even when a unit or digit count changes.
+    fn counter(&mut self, value: &str, samples: &[&str], size: f32, weight: u16, col: Color) {
+        let w = samples.iter().map(|s| self.sh.measure(s, size, weight, None).0).fold(0.0, f32::max).ceil() + 1.0;
+        self.add(w, |ui, r| ui.center(value, r, size, weight, col));
+    }
+    fn memory(&mut self, value: &str) {
+        let samples = ["KB", "MB", "GB", "TB"].map(|unit| format!("88.8 {}", tr(unit)));
+        self.counter(value, &samples.each_ref().map(String::as_str), 12.5, 400, self.c.dim);
+    }
     fn icon(&mut self, glyph: char, size: f32, col: Color) {
         self.add(size + 2.0, |ui, r| ui.p.icon(glyph, r, size, col));
     }
@@ -334,9 +343,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
             gauge(f, v, g::MEMORY);
             f.gap(8.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
+            f.counter(&percent(v), &[&percent(1.0)], 13.0, 600, c.text);
             f.gap(6.0);
-            f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
+            f.memory(&bytes(s.mem_used));
         }
         Island::Cpu | Island::Gpu => {
             let m = &st.reading;
@@ -344,21 +353,21 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let v = if gpu { m.load.map(|v| v / 100.0) } else { Some(st.stats.cpu) };
             gauge(f, v.unwrap_or_default(), if gpu { g::SCREEN } else { g::CPU });
             f.gap(8.0);
-            f.sized(&v.map(percent).unwrap_or_else(|| "—".into()), "88%", 13.0, 600, c.text);
+            f.counter(&v.map(percent).unwrap_or_else(|| "—".into()), &[&percent(1.0)], 13.0, 600, c.text);
             f.gap(6.0);
-            f.sized(&temperature(if gpu { m.gpu } else { m.cpu }), "88°C", 12.5, 400, c.dim);
+            f.counter(&temperature(if gpu { m.gpu } else { m.cpu }), &["188°C"], 12.5, 400, c.dim);
             if gpu {
                 f.gap(6.0);
-                f.sized(&m.vram.map(|v| bytes((v * 1048576.0) as u64)).unwrap_or_else(|| "—".into()), &bytes(16 << 30), 12.5, 400, c.dim);
+                f.memory(&m.vram.map(|v| bytes((v * 1048576.0) as u64)).unwrap_or_else(|| "—".into()));
             }
         }
         Island::Fps => {
             f.icon(g::SPEED, 15.0, c.dim);
             f.gap(8.0);
             let fps = st.reading.fps.filter(|v| *v > 0.0);
-            f.sized(&fps.map_or("— FPS".into(), |v| format!("{v:.0} FPS")), "888 FPS", 13.0, 600, c.text);
+            f.counter(&fps.map_or("— FPS".into(), |v| format!("{v:.0} FPS")), &["8888 FPS"], 13.0, 600, c.text);
             f.gap(6.0);
-            f.sized(&fps.map_or("— ms".into(), |v| format!("{:.1} ms", 1000.0 / v)), "88.8 ms", 12.5, 400, c.dim);
+            f.counter(&fps.map_or("— ms".into(), |v| format!("{:.1} ms", 1000.0 / v)), &["8888.8 ms"], 12.5, 400, c.dim);
         }
         Island::Strata => {
             f.icon(g::STASH, 15.0, if st.reading.running { c.good } else { c.dim });

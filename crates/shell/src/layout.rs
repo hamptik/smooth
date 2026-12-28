@@ -123,6 +123,24 @@ mod tests {
         Gfx::fonts().unwrap()
     }
     #[test]
+    fn readings_do_not_move_islands() {
+        let sh = shared();
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        let sizes = |st: &State| [Island::Memory, Island::Cpu, Island::Gpu, Island::Fps, Island::Strata].map(|i| bar::size(st, &sh, ctx, i));
+        let initial = sizes(&st);
+        st.stats.mem_total = 32 << 30;
+        for (load, mib, fps) in [(0.0, 0, 0.5), (9.0, 900, 9.0), (99.0, 9999, 99.0), (100.0, 16384, 1000.0)] {
+            st.stats.cpu = load / 100.0;
+            st.stats.mem_used = (st.stats.mem_total as f32 * st.stats.cpu) as u64;
+            st.reading.cpu = Some(load);
+            st.reading.gpu = Some(load);
+            st.reading.load = Some(load);
+            st.reading.vram = Some(mib as f32);
+            st.reading.fps = Some(fps);
+            assert_eq!(sizes(&st), initial);
+        }
+    }
+    #[test]
     fn frame_counter_only_on_the_game_screen() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
