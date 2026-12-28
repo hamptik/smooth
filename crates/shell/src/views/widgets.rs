@@ -46,10 +46,14 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
 }
 
 fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
+    title_with_color(ui, a, s, right, ui.c.dim);
+}
+
+fn title_with_color(ui: &mut Ui, a: &mut Rect, s: &str, right: &str, color: smooth_core::color::Color) {
     let mut h = a.cut_top(24.0);
     a.cut_top(6.0);
     let w = ui.p.measure(right, 12.5, 400) + 4.0;
-    ui.right(right, h.cut_right(w), 12.5, 400, ui.c.dim);
+    ui.right(right, h.cut_right(w), 12.5, 400, color);
     ui.text(s, h, 15.0, 600, ui.c.text);
 }
 
@@ -105,7 +109,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
             top(ui, a, true);
         }
         Island::Cpu => {
-            title(ui, &mut a, tr("Processor"), &temperature(st.reading.cpu));
+            let (temp, color) = temperature(&c, st.reading.cpu);
+            title_with_color(ui, &mut a, tr("Processor"), &temp, color);
             let mut r = a.cut_top(80.0);
             a.cut_top(12.0);
             ui.card(r);

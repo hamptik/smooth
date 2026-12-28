@@ -193,8 +193,11 @@ pub fn speed(v: f64) -> String {
     format!("{}{}", bytes(v as u64), tr("/s"))
 }
 
-pub fn temperature(value: Option<f32>) -> String {
-    value.map_or("—°C".into(), |t| format!("{t:.0}°C"))
+pub fn temperature(c: &Palette, value: Option<f32>) -> (String, Color) {
+    let Some(t) = value.filter(|t| t.is_finite()) else { return ("—°C".into(), c.dim) };
+    // Compare the same whole degrees we display, so 90°C always has the same colour.
+    let degrees = t.round_ties_even();
+    (format!("{degrees:.0}°C"), if degrees > 90.0 { c.bad } else { c.dim })
 }
 
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
@@ -355,7 +358,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(8.0);
             f.counter(&v.map(percent).unwrap_or_else(|| "—".into()), &[&percent(1.0)], 13.0, 600, c.text);
             f.gap(6.0);
-            f.counter(&temperature(if gpu { m.gpu } else { m.cpu }), &["188°C"], 12.5, 400, c.dim);
+            let (temp, color) = temperature(&c, if gpu { m.gpu } else { m.cpu });
+            f.counter(&temp, &["188°C"], 12.5, 400, color);
             if gpu {
                 f.gap(6.0);
                 f.memory(&m.vram.map(|v| bytes((v * 1048576.0) as u64)).unwrap_or_else(|| "—".into()));
@@ -799,6 +803,19 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn temperature_warning_follows_displayed_degrees() {
+        use super::*;
+        for dark in [true, false] {
+            let c = Palette::new(dark, Color::WHITE, 0.6);
+            assert_eq!(temperature(&c, None), ("—°C".into(), c.dim));
+            assert_eq!(temperature(&c, Some(90.0)), ("90°C".into(), c.dim));
+            assert_eq!(temperature(&c, Some(90.4)), ("90°C".into(), c.dim));
+            assert_eq!(temperature(&c, Some(90.6)), ("91°C".into(), c.bad));
+            assert_eq!(temperature(&c, Some(91.0)), ("91°C".into(), c.bad));
+        }
+    }
+
     #[test]
     fn show_desktop_is_a_button_without_a_panel() {
         use super::*;
