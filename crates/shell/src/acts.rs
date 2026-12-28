@@ -128,6 +128,9 @@ impl App {
                 self.close(false);
                 wins::activate(h);
             }
+            Act::Strata(command) => {
+                let _ = self.to.monitor.send(command);
+            }
             Act::ShowDesktop => self.show_desktop(),
             Act::CloseWindow(h) => {
                 wins::close(h);

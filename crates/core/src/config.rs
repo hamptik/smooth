@@ -97,6 +97,9 @@ pub enum Island {
     Apps,
     Memory,
     Cpu,
+    Gpu,
+    Strata,
+    Fps,
     Disk,
     Network,
     Ai,
@@ -114,6 +117,9 @@ impl Island {
         Island::Apps,
         Island::Memory,
         Island::Cpu,
+        Island::Gpu,
+        Island::Strata,
+        Island::Fps,
         Island::Disk,
         Island::Network,
         Island::Ai,
@@ -340,7 +346,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Gpu, Strata, Fps, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,

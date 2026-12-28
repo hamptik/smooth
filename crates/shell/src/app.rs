@@ -128,6 +128,7 @@ pub struct Services {
     pub notes: Option<Sender<notify::Cmd>>,
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
+    pub monitor: Sender<String>,
     pub stats: Sender<StatsAsk>,
     pub clips: Sender<()>,
     pub loader: Loader,
@@ -270,6 +271,7 @@ impl App {
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
+            monitor: crate::monitor::start(link.clone(), run.hands_off),
             stats: jobs::stats(&link),
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
@@ -983,6 +985,7 @@ impl App {
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
+                self.after(Tick::Look, 80);
                 self.tray_foreground(false);
                 if self.game {
                     self.after(Tick::Windows, 40);
@@ -1000,6 +1003,10 @@ impl App {
                     taskbar::cover();
                     self.after(Tick::Cover, 300);
                 }
+            }
+            Msg::Monitor(reading) => {
+                self.st.reading = reading;
+                self.dirty |= topic::STATS;
             }
             Msg::Stats(s, top) => {
                 st.cpu.push_back(s.cpu);
@@ -1466,6 +1473,22 @@ impl App {
             let known = exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe);
             wins::fullscreen(front).is_some() && known || wins::game_running()
         };
+        // Track the process separately so Alt+Tab does not resume a model.
+        let target = self.st.wins.iter().find(|w| {
+            w.hwnd == front
+                && w.pid != 0
+                && (front_is_game
+                    || w.exe.to_lowercase().contains("\\steamapps\\common\\")
+                    || self.st.cfg.games.exes.iter().any(|e| !e.is_empty() && w.exe.to_lowercase().ends_with(&e.to_lowercase()))
+                    || wins::listed_game(&w.exe.to_lowercase()))
+        });
+        let hud = target.filter(|_| self.st.cfg.bar.order.contains(&Island::Fps)).map(|w| w.monitor);
+        let _ = self.to.monitor.send(format!("game {} {}", target.map_or(0, |w| w.pid), hud.is_some()));
+        if hud != self.st.hud {
+            self.st.hud = hud;
+            self.st.reading.fps = None;
+            self.dirty |= topic::STATS;
+        }
         let front_is_shell_overlay = self.game && !front_is_game && wins::shell_overlay(front);
         let game = step_aside_game(self.st.cfg.games.step_aside, self.game, !covered.is_empty(), front_is_game, front_is_shell_overlay);
         if game != self.game {
@@ -1519,13 +1542,17 @@ impl App {
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
-            let side = Side::of(Scene {
-                away,
-                revealed: self.revealed == Some(id),
-                used: panel == Some(false) && !shot || panel.is_none() && menu,
-                middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
-                news: pointed || shot || self.news(full),
-            });
+            let side = if self.st.hud == Some(id) {
+                Side::Here
+            } else {
+                Side::of(Scene {
+                    away,
+                    revealed: self.revealed == Some(id),
+                    used: panel == Some(false) && !shot || panel.is_none() && menu,
+                    middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
+                    news: pointed || shot || self.news(full),
+                })
+            };
             if s.side != side {
                 let from = self.along(&self.screens[n]);
                 self.screens[n].step_aside(&self.st, self.motion, side, from);

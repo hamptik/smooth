@@ -27,6 +27,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
+            Island::Strata => (388.0, 512.0),
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
@@ -68,6 +69,34 @@ pub fn draw(ui: &mut Ui, w: &What) {
         _ => return,
     };
     match i {
+        Island::Strata => {
+            let m = &st.reading;
+            title(ui, &mut a, "Strata", &m.status);
+            let act = |cmd: &str| Act::Strata(cmd.into());
+            let mut row = a.cut_top(36.0);
+            ui.button(row.cut_left(36.0), None, "‹", Kind::Normal, act("prev"));
+            ui.button(row.cut_right(36.0), None, "›", Kind::Normal, act("next"));
+            ui.center(&m.model, row.inset(6.0, 0.0), 13.0, 600, c.text);
+            a.cut_top(10.0);
+            let buttons = a.cut_top(36.0).columns(2, 8.0);
+            ui.button(buttons[0], Some(g::PLAY), if m.running { tr("Reload model") } else { tr("Load model") }, Kind::Primary, act("start"));
+            ui.button(buttons[1], Some(g::STOP), tr("Stop"), Kind::Normal, act("stop"));
+            a.cut_top(10.0);
+            for (n, label) in ["Context length", "Temperature", "Top P"].iter().enumerate() {
+                let mut row = a.cut_top(38.0).inset(0.0, 3.0);
+                ui.button(row.cut_right(32.0), None, "+", Kind::Normal, act(&format!("inc {n}")));
+                ui.center(&m.tuning[n], row.cut_right(84.0), 13.0, 600, c.text);
+                ui.button(row.cut_right(32.0), None, "−", Kind::Normal, act(&format!("dec {n}")));
+                ui.text(tr(label), row, 13.0, 400, c.text);
+            }
+            for (n, label) in ["Start with Smooth", "Unload when a game starts", "Resume after the game", "Unload after the game", "Unload on exit"].iter().enumerate() {
+                let r = a.cut_top(38.0);
+                ui.text(tr(label), r, 13.0, 400, c.text);
+                ui.toggle(r, 0.0, 12.0, m.options[n], tr(label), act(&format!("toggle {n}")));
+            }
+            a.cut_top(10.0);
+            ui.button(a.cut_top(36.0), Some(g::CODE), tr("Model settings"), Kind::Normal, act("edit"));
+        }
         Island::Memory => {
             let s = &st.stats;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
@@ -76,7 +105,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             top(ui, a, true);
         }
         Island::Cpu => {
-            title(ui, &mut a, tr("Processor"), "");
+            title(ui, &mut a, tr("Processor"), &temperature(st.reading.cpu));
             let mut r = a.cut_top(80.0);
             a.cut_top(12.0);
             ui.card(r);

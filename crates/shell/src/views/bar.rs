@@ -133,6 +133,8 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         }),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
+        Island::Gpu | Island::Fps => None,
+        Island::Strata => w("Strata"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -180,6 +182,10 @@ pub fn limit(ai: &Ai, used: f32) -> String {
 }
 pub fn speed(v: f64) -> String {
     format!("{}{}", bytes(v as u64), tr("/s"))
+}
+
+pub fn temperature(value: Option<f32>) -> String {
+    value.map_or("—°C".into(), |t| format!("{t:.0}°C"))
 }
 
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
@@ -332,19 +338,32 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(6.0);
             f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
         }
-        Island::Cpu => {
-            let v = st.stats.cpu;
-            f.icon(g::CPU, 15.0, c.dim);
-            f.gap(7.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
+        Island::Cpu | Island::Gpu => {
+            let m = &st.reading;
+            let gpu = i == Island::Gpu;
+            let v = if gpu { m.load.map(|v| v / 100.0) } else { Some(st.stats.cpu) };
+            gauge(f, v.unwrap_or_default(), if gpu { g::SCREEN } else { g::CPU });
             f.gap(8.0);
-            f.add(52.0, |ui, r| {
-                let mut h: Vec<f32> = st.cpu.iter().copied().collect();
-                while h.len() < 30 {
-                    h.insert(0, 0.0);
-                }
-                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
-            });
+            f.sized(&v.map(percent).unwrap_or_else(|| "—".into()), "88%", 13.0, 600, c.text);
+            f.gap(6.0);
+            f.sized(&temperature(if gpu { m.gpu } else { m.cpu }), "88°C", 12.5, 400, c.dim);
+            if gpu {
+                f.gap(6.0);
+                f.sized(&m.vram.map(|v| bytes((v * 1048576.0) as u64)).unwrap_or_else(|| "—".into()), &bytes(16 << 30), 12.5, 400, c.dim);
+            }
+        }
+        Island::Fps => {
+            f.icon(g::SPEED, 15.0, c.dim);
+            f.gap(8.0);
+            let fps = st.reading.fps.filter(|v| *v > 0.0);
+            f.sized(&fps.map_or("— FPS".into(), |v| format!("{v:.0} FPS")), "888 FPS", 13.0, 600, c.text);
+            f.gap(6.0);
+            f.sized(&fps.map_or("— ms".into(), |v| format!("{:.1} ms", 1000.0 / v)), "88.8 ms", 12.5, 400, c.dim);
+        }
+        Island::Strata => {
+            f.icon(g::STASH, 15.0, if st.reading.running { c.good } else { c.dim });
+            f.gap(8.0);
+            f.text("Strata", 13.0, 600, c.text);
         }
         Island::Disk => {
             let d = st.stats.disks.first().cloned().unwrap_or_default();

@@ -16,11 +16,15 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
+    if st.hud == Some(ctx.monitor) {
+        let (w, h) = bar::size(st, sh, *ctx, Island::Fps);
+        return vec![(Island::Fps, rect(MARGIN, MARGIN, w, h))];
+    }
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+    items.retain(|i| i.kind != Island::Fps && (i.kind != Island::Tray || i.w > 0.0));
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     loop {
@@ -117,6 +121,19 @@ mod tests {
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
+    }
+    #[test]
+    fn frame_counter_only_on_the_game_screen() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let desktop = islands(&st, &sh, &mut ctx, None);
+        assert!(desktop.iter().all(|(i, _)| *i != Island::Fps));
+        st.hud = Some(ctx.monitor);
+        let hud = islands(&st, &sh, &mut ctx, None);
+        assert_eq!(hud.len(), 1);
+        assert_eq!(hud[0].0, Island::Fps);
+        st.hud = Some(1);
+        assert_eq!(islands(&st, &sh, &mut ctx, None), desktop);
     }
     #[test]
     fn tray_only_takes_space_for_visible_pins() {
